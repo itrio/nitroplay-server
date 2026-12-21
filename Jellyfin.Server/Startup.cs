@@ -32,6 +32,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Primitives;
+using NitroPlay.Social;
 using Prometheus;
 
 namespace Jellyfin.Server
@@ -130,6 +131,7 @@ namespace Jellyfin.Server
 
             services.AddHlsPlaylistGenerator();
             services.AddLiveTvServices();
+            services.AddNitroPlaySocial();
 
             var serverUICulture = _serverConfigurationManager.Configuration.UICulture;
             if (string.IsNullOrEmpty(serverUICulture))
