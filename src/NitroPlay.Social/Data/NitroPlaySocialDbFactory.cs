@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace NitroPlay.Social.Data;
 
-public sealed class NitroPlaySocialDbFactory
+public sealed class NitroPlaySocialDbFactory : IDisposable
 {
     private readonly string _connectionString;
     private readonly ILogger<NitroPlaySocialDbFactory> _logger;
@@ -85,5 +85,10 @@ public sealed class NitroPlaySocialDbFactory
         {
             _initLock.Release();
         }
+    }
+
+    public void Dispose()
+    {
+        _initLock.Dispose();
     }
 }

@@ -70,7 +70,7 @@ public sealed class TmdbService
 
         if (posterPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             || posterPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            || posterPath.StartsWith("/", StringComparison.Ordinal) && posterPath.StartsWith("/Items/", StringComparison.Ordinal))
+            || posterPath.StartsWith("/Items/", StringComparison.Ordinal))
         {
             return posterPath;
         }

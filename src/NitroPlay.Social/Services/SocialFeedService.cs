@@ -461,9 +461,9 @@ public sealed class SocialFeedService
         foreach (var val in latestRatings.Values)
         {
             var key = val.ToString("0.0", CultureInfo.InvariantCulture);
-            if (dist.ContainsKey(key))
+            if (dist.TryGetValue(key, out var count))
             {
-                dist[key]++;
+                dist[key] = count + 1;
             }
         }
 
