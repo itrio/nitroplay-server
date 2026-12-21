@@ -7,6 +7,7 @@ ARG TARGETARCH=amd64
 ARG JELLYFIN_VERSION=12.4.0
 ARG WEB_REPO=https://github.com/itrio/nitroplay-web.git
 ARG WEB_REF=nitroplay
+ARG WEB_COMMIT=da5d96334d3d56c497f9e1d7f846810a56de690b
 
 #
 # Stage 1: Build NitroPlay Web client
@@ -16,6 +17,7 @@ FROM node:${NODEJS_VERSION}-alpine AS web
 ARG JELLYFIN_VERSION
 ARG WEB_REPO
 ARG WEB_REF
+ARG WEB_COMMIT
 ENV JELLYFIN_VERSION=${JELLYFIN_VERSION}
 
 RUN apk add --no-cache \
@@ -34,7 +36,8 @@ RUN apk add --no-cache \
     git
 
 WORKDIR /src
-RUN git clone --depth 1 --branch "${WEB_REF}" "${WEB_REPO}" . \
+RUN echo "Building nitroplay-web ref=${WEB_REF} commit=${WEB_COMMIT}" \
+ && git clone --depth 1 --branch "${WEB_REF}" "${WEB_REPO}" . \
  && npm ci --no-audit --unsafe-perm \
  && npm run build:production \
  && mv dist /web

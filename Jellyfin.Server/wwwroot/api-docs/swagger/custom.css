@@ -1,4 +1,8 @@
 /* logo */
+.swagger-ui .topbar {
+    background-color: #0b1b36;
+}
+
 .topbar-wrapper img[alt="Swagger UI"], .topbar-wrapper span {
     visibility: collapse;
 }
@@ -12,6 +16,6 @@
     background-size: contain;
     box-sizing: border-box;
     width: 220px;
-    height: 40px;
+    height: 44px;
 }
 /* end logo */

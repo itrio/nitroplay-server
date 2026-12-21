@@ -32,6 +32,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve latest nitroplay-web commit
+        id: web_ref
+        run: |
+          WEB_REF="${{ inputs.web_ref || 'nitroplay' }}"
+          WEB_COMMIT=$(git ls-remote https://github.com/itrio/nitroplay-web.git "refs/heads/${WEB_REF}" "refs/tags/${WEB_REF}" | head -n1 | awk '{print $1}')
+          echo "ref=${WEB_REF}" >> "$GITHUB_OUTPUT"
+          echo "commit=${WEB_COMMIT:-${GITHUB_SHA}}" >> "$GITHUB_OUTPUT"
+          echo "Resolved nitroplay-web ${WEB_REF} -> ${WEB_COMMIT}"
+
       - name: Build and push NitroPlay Server image
         uses: docker/build-push-action@v6
         with:
@@ -39,7 +48,8 @@ jobs:
           push: true
           platforms: linux/amd64
           build-args: |
-            WEB_REF=${{ inputs.web_ref || 'nitroplay' }}
+            WEB_REF=${{ steps.web_ref.outputs.ref }}
+            WEB_COMMIT=${{ steps.web_ref.outputs.commit }}
           tags: |
             ghcr.io/itrio/nitroplay-server:latest
             ghcr.io/itrio/nitroplay-server:12.4
