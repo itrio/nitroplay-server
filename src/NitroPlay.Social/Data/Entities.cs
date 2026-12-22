@@ -133,6 +133,14 @@ public sealed class PendingWatchPromptEntity
     public DateTime FinishedAtUtc { get; set; } = DateTime.UtcNow;
 
     public bool IsDismissed { get; set; }
+
+    public Guid? SessionId { get; set; }
+
+    [MaxLength(200)]
+    public string? Location { get; set; }
+
+    [MaxLength(500)]
+    public string? CompanionsSummary { get; set; }
 }
 
 [Table("watchlist_items")]
@@ -449,4 +457,48 @@ public sealed class SocialAdminSettingsEntity
     public string? TraktClientId { get; set; }
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+[Table("device_locations")]
+public sealed class DeviceLocationEntity
+{
+    [Key]
+    [MaxLength(256)]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [MaxLength(256)]
+    public string? DefaultDeviceName { get; set; }
+
+    [MaxLength(200)]
+    public string? CustomLocationName { get; set; }
+
+    [MaxLength(128)]
+    public string? ClientName { get; set; }
+
+    public Guid? LastUserId { get; set; }
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+[Table("active_watch_rooms")]
+public sealed class ActiveWatchRoomEntity
+{
+    public Guid UserId { get; set; }
+
+    [MaxLength(256)]
+    public string DeviceId { get; set; } = string.Empty;
+
+    public string CompanionUserIdsJson { get; set; } = "[]";
+
+    [MaxLength(256)]
+    public string? DeviceName { get; set; }
+
+    [MaxLength(200)]
+    public string? LocationLabel { get; set; }
+
+    public DateTime StartedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddHours(12);
 }

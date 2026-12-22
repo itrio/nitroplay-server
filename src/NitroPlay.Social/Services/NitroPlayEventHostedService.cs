@@ -17,6 +17,7 @@ public sealed class NitroPlayEventHostedService : IHostedService
     private readonly ISessionManager _sessionManager;
     private readonly ILibraryManager _libraryManager;
     private readonly TmdbService _tmdbService;
+    private readonly ActiveWatchRoomService _watchRoomService;
     private readonly WatchSessionService _sessionService;
     private readonly MediaRequestService _requestService;
     private readonly ILogger<NitroPlayEventHostedService> _logger;
@@ -26,6 +27,7 @@ public sealed class NitroPlayEventHostedService : IHostedService
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
         TmdbService tmdbService,
+        ActiveWatchRoomService watchRoomService,
         WatchSessionService sessionService,
         MediaRequestService requestService,
         ILogger<NitroPlayEventHostedService> logger)
@@ -34,6 +36,7 @@ public sealed class NitroPlayEventHostedService : IHostedService
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _tmdbService = tmdbService;
+        _watchRoomService = watchRoomService;
         _sessionService = sessionService;
         _requestService = requestService;
         _logger = logger;
@@ -93,6 +96,10 @@ public sealed class NitroPlayEventHostedService : IHostedService
             : e.Item.Id;
         var posterPath = $"/Items/{posterItemId:N}/Images/Primary";
 
+        var deviceId = e.DeviceId ?? e.Session?.DeviceId;
+        var deviceName = e.DeviceName ?? e.Session?.DeviceName;
+        var clientName = e.ClientName ?? e.Session?.Client;
+
         foreach (var user in e.Users)
         {
             var uid = user.Id;
@@ -100,21 +107,36 @@ public sealed class NitroPlayEventHostedService : IHostedService
             {
                 try
                 {
-                    await _tmdbService.EnsureCachedAsync(tmdbId, mediaType, isEpisode ? episode?.Series?.Name : e.Item.Name, posterPath, e.Item.ProductionYear, CancellationToken.None).ConfigureAwait(false);
-                    await _sessionService.RecordPendingPromptFromPlaybackAsync(
+                    var (companions, locationLabel) = await _watchRoomService
+                        .ResolveForPlaybackAsync(uid, deviceId, deviceName, clientName, CancellationToken.None)
+                        .ConfigureAwait(false);
+
+                    await _sessionService.AutoRecordFromPlaybackAsync(
                         uid,
                         tmdbId,
                         mediaType,
                         displayTitle,
+                        isEpisode ? episode?.Series?.Name : e.Item.Name,
                         posterPath,
+                        e.Item.ProductionYear,
                         e.Item.Id,
                         episode?.ParentIndexNumber,
                         episode?.IndexNumber,
+                        isEpisode ? e.Item.Name : null,
+                        companions,
+                        locationLabel,
                         CancellationToken.None).ConfigureAwait(false);
+
+                    _logger.LogInformation(
+                        "Auto-recorded NitroPlay watch session for user {UserId} on {Title} at {Location} with {CompanionCount} companion(s).",
+                        uid,
+                        displayTitle,
+                        locationLabel,
+                        companions.Count);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Error recording pending watch prompt for user {UserId}", uid);
+                    _logger.LogWarning(ex, "Error auto-recording watch session for user {UserId}", uid);
                 }
             });
         }

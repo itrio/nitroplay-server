@@ -238,6 +238,12 @@ public sealed class PendingWatchPromptDto
     public Guid? JellyfinItemId { get; set; }
 
     public DateTime FinishedAtUtc { get; set; }
+
+    public Guid? SessionId { get; set; }
+
+    public string? Location { get; set; }
+
+    public string? CompanionsSummary { get; set; }
 }
 
 public sealed class CreateMediaRequestDto
@@ -606,4 +612,58 @@ public sealed class NitroPlayStatusDto
 public sealed class WatchlistToggleResultDto
 {
     public bool InWatchlist { get; set; }
+}
+
+public sealed class ActiveWatchRoomDto
+{
+    public string DeviceId { get; set; } = string.Empty;
+
+    public string? DeviceName { get; set; }
+
+    public string LocationLabel { get; set; } = string.Empty;
+
+    public bool IsCustomLocation { get; set; }
+
+    public bool IsActive { get; set; }
+
+    public List<Guid> CompanionUserIds { get; set; } = new();
+
+    public List<UserSummaryDto> Companions { get; set; } = new();
+
+    public DateTime? StartedAtUtc { get; set; }
+
+    public DateTime? ExpiresAtUtc { get; set; }
+}
+
+public sealed class UpdateWatchRoomRequest
+{
+    public string? DeviceId { get; set; }
+
+    public string? DeviceName { get; set; }
+
+    public string? ClientName { get; set; }
+
+    public string? CustomLocationName { get; set; }
+
+    public List<Guid> CompanionUserIds { get; set; } = new();
+}
+
+public sealed class DeviceLocationDto
+{
+    public string DeviceId { get; set; } = string.Empty;
+
+    public string? DefaultDeviceName { get; set; }
+
+    public string? CustomLocationName { get; set; }
+
+    public string EffectiveLocation { get; set; } = string.Empty;
+
+    public string? ClientName { get; set; }
+
+    public DateTime UpdatedAtUtc { get; set; }
+}
+
+public sealed class RenameDeviceRequest
+{
+    public string? CustomLocationName { get; set; }
 }

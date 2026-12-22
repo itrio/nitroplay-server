@@ -39,6 +39,10 @@ public sealed class NitroPlaySocialDbContext : DbContext
 
     public DbSet<SocialAdminSettingsEntity> AdminSettings => Set<SocialAdminSettingsEntity>();
 
+    public DbSet<DeviceLocationEntity> DeviceLocations => Set<DeviceLocationEntity>();
+
+    public DbSet<ActiveWatchRoomEntity> ActiveWatchRooms => Set<ActiveWatchRoomEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<TmdbCacheEntity>(e =>
@@ -131,6 +135,18 @@ public sealed class NitroPlaySocialDbContext : DbContext
         modelBuilder.Entity<NotificationEntity>(e =>
         {
             e.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<DeviceLocationEntity>(e =>
+        {
+            e.HasKey(x => x.DeviceId);
+            e.HasIndex(x => x.UpdatedAtUtc);
+        });
+
+        modelBuilder.Entity<ActiveWatchRoomEntity>(e =>
+        {
+            e.HasKey(x => new { x.UserId, x.DeviceId });
+            e.HasIndex(x => x.ExpiresAtUtc);
         });
     }
 }

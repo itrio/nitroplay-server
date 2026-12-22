@@ -264,6 +264,16 @@ public sealed class WatchSessionService
             });
         }
 
+        // Auto-dismiss any pending rating prompt for this session
+        var matchingPrompts = await db.PendingWatchPrompts
+            .Where(p => p.UserId == userId && !p.IsDismissed && (p.SessionId == sessionId || (p.TmdbId == session.TmdbId && p.MediaType == session.MediaType)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var pr in matchingPrompts)
+        {
+            pr.IsDismissed = true;
+        }
+
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         // Notify the session creator when a friend evaluates the movie they watched together!
@@ -359,6 +369,9 @@ public sealed class WatchSessionService
             PosterUrl = TmdbService.BuildPosterUrl(p.PosterPath),
             JellyfinItemId = p.JellyfinItemId,
             FinishedAtUtc = p.FinishedAtUtc,
+            SessionId = p.SessionId,
+            Location = p.Location,
+            CompanionsSummary = p.CompanionsSummary,
         }).ToList();
     }
 
@@ -371,6 +384,98 @@ public sealed class WatchSessionService
         if (prompt is not null)
         {
             prompt.IsDismissed = true;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task AutoRecordFromPlaybackAsync(
+        Guid userId,
+        int tmdbId,
+        string mediaType,
+        string displayTitle,
+        string? fallbackTitle,
+        string? posterPath,
+        int? releaseYear,
+        Guid jellyfinItemId,
+        int? seasonNumber,
+        int? episodeNumber,
+        string? episodeTitle,
+        List<Guid> companionUserIds,
+        string locationLabel,
+        CancellationToken ct)
+    {
+        var normType = TmdbService.NormalizeMediaType(mediaType);
+        await using (var checkDb = _dbFactory.CreateDbContext())
+        {
+            // Avoid duplicate auto-recorded sessions for the same title/episode within 3 hours
+            var cutoff = DateTime.UtcNow.AddHours(-3);
+            var alreadyLoggedRecently = await checkDb.WatchSessions
+                .AnyAsync(
+                    s => s.CreatorUserId == userId
+                        && s.TmdbId == tmdbId
+                        && s.MediaType == normType
+                        && s.SeasonNumber == seasonNumber
+                        && s.EpisodeNumber == episodeNumber
+                        && s.WatchedAtUtc > cutoff,
+                    ct)
+                .ConfigureAwait(false);
+
+            if (alreadyLoggedRecently)
+            {
+                return;
+            }
+        }
+
+        // Automatically create the WatchSession with exact timestamp, device location, and active companions!
+        var created = await CreateSessionAsync(
+            userId,
+            new CreateWatchSessionRequest
+            {
+                TmdbId = tmdbId,
+                MediaType = normType,
+                SeasonNumber = seasonNumber,
+                EpisodeNumber = episodeNumber,
+                EpisodeTitle = episodeTitle,
+                JellyfinItemId = jellyfinItemId,
+                WatchedAtUtc = DateTime.UtcNow,
+                Location = locationLabel,
+                CompanionUserIds = companionUserIds,
+                FallbackTitle = fallbackTitle ?? displayTitle,
+                FallbackPosterPath = posterPath,
+                FallbackReleaseYear = releaseYear,
+            },
+            ct).ConfigureAwait(false);
+
+        // Create a lightweight, optional 1-click star-rating prompt pointing to the ALREADY saved session
+        var companionNames = created.Participants
+            .Where(p => !p.User.Id.Equals(userId))
+            .Select(p => p.User.Name)
+            .ToList();
+        var companionsSummary = companionNames.Count > 0 ? string.Join(", ", companionNames) : null;
+
+        await using var db = _dbFactory.CreateDbContext();
+        var promptCutoff = DateTime.UtcNow.AddHours(-3);
+        var promptExists = await db.PendingWatchPrompts
+            .AnyAsync(p => p.UserId == userId && !p.IsDismissed && p.SessionId == created.Id && p.FinishedAtUtc > promptCutoff, ct)
+            .ConfigureAwait(false);
+
+        if (!promptExists)
+        {
+            db.PendingWatchPrompts.Add(new PendingWatchPromptEntity
+            {
+                UserId = userId,
+                TmdbId = tmdbId,
+                MediaType = normType,
+                SeasonNumber = seasonNumber,
+                EpisodeNumber = episodeNumber,
+                Title = displayTitle,
+                PosterPath = posterPath,
+                JellyfinItemId = jellyfinItemId,
+                FinishedAtUtc = DateTime.UtcNow,
+                SessionId = created.Id,
+                Location = locationLabel,
+                CompanionsSummary = companionsSummary,
+            });
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
     }

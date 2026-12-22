@@ -31,6 +31,7 @@ public static class NitroPlaySocialServiceExtensions
         services.AddSingleton<UserLookupHelper>();
         services.AddSingleton<NotificationDispatcher>();
         services.AddSingleton<TmdbService>();
+        services.AddSingleton<ActiveWatchRoomService>();
         services.AddSingleton<WatchSessionService>();
         services.AddSingleton<MediaRequestService>();
         services.AddSingleton<SocialFeedService>();
