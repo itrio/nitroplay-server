@@ -113,13 +113,17 @@ public sealed class TmdbService
         var popMoviesTask = FetchListAsync("/movie/popular", apiKey, lang, "movie", ct);
         var popSeriesTask = FetchListAsync("/tv/popular", apiKey, lang, "tv", ct);
         var upcomingTask = FetchListAsync("/movie/upcoming", apiKey, lang, "movie", ct);
+        var topMoviesTask = FetchListAsync("/movie/top_rated", apiKey, lang, "movie", ct);
+        var topSeriesTask = FetchListAsync("/tv/top_rated", apiKey, lang, "tv", ct);
 
-        await Task.WhenAll(trendingTask, popMoviesTask, popSeriesTask, upcomingTask).ConfigureAwait(false);
+        await Task.WhenAll(trendingTask, popMoviesTask, popSeriesTask, upcomingTask, topMoviesTask, topSeriesTask).ConfigureAwait(false);
 
         var trending = await EnrichSummariesAsync(await trendingTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
         var popMovies = await EnrichSummariesAsync(await popMoviesTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
         var popSeries = await EnrichSummariesAsync(await popSeriesTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
         var upcoming = await EnrichSummariesAsync(await upcomingTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
+        var topMovies = await EnrichSummariesAsync(await topMoviesTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
+        var topSeries = await EnrichSummariesAsync(await topSeriesTask.ConfigureAwait(false), currentUserId, ct).ConfigureAwait(false);
 
         return new DiscoverHomeDto
         {
@@ -128,6 +132,8 @@ public sealed class TmdbService
             PopularMovies = popMovies,
             PopularSeries = popSeries,
             UpcomingMovies = upcoming,
+            TopRatedMovies = topMovies,
+            TopRatedSeries = topSeries,
         };
     }
 
@@ -170,7 +176,11 @@ public sealed class TmdbService
             .FirstOrDefaultAsync(x => x.TmdbId == tmdbId && x.MediaType == normType, ct)
             .ConfigureAwait(false);
 
-        if (cached is not null && cached.UpdatedAtUtc > DateTime.UtcNow.AddDays(-7) && !string.IsNullOrWhiteSpace(cached.MetadataJson))
+        if (cached is not null
+            && cached.UpdatedAtUtc > DateTime.UtcNow.AddDays(-7)
+            && !string.IsNullOrWhiteSpace(cached.MetadataJson)
+            && cached.MetadataJson.Contains("\"recommendations\"", StringComparison.Ordinal)
+            && cached.MetadataJson.Contains("\"videos\"", StringComparison.Ordinal))
         {
             return cached;
         }
@@ -181,8 +191,8 @@ public sealed class TmdbService
             try
             {
                 var path = normType == "tv"
-                    ? $"/tv/{tmdbId}?append_to_response=credits"
-                    : $"/movie/{tmdbId}?append_to_response=credits";
+                    ? $"/tv/{tmdbId}?append_to_response=credits,videos,recommendations,similar,content_ratings,external_ids,keywords&include_video_language=pt,en,null"
+                    : $"/movie/{tmdbId}?append_to_response=credits,videos,recommendations,similar,release_dates,external_ids,keywords&include_video_language=pt,en,null";
                 using var doc = await SendTmdbGetAsync(path, apiKey, lang, ct).ConfigureAwait(false);
                 if (doc is not null)
                 {
@@ -252,6 +262,9 @@ public sealed class TmdbService
             Media = enriched,
         };
 
+        var rawRecommendations = new List<MediaSummaryDto>();
+        var rawSimilar = new List<MediaSummaryDto>();
+
         if (!string.IsNullOrWhiteSpace(cached.MetadataJson))
         {
             try
@@ -260,22 +273,188 @@ public sealed class TmdbService
                 var root = doc.RootElement;
                 detail.Tagline = GetString(root, "tagline");
                 detail.Status = GetString(root, "status");
+                detail.ReleaseDate = GetString(root, normType == "tv" ? "first_air_date" : "release_date");
+                detail.OriginalLanguage = GetString(root, "original_language");
+                detail.Budget = GetLong(root, "budget") is > 0 and var budgetVal ? budgetVal : null;
+                detail.Revenue = GetLong(root, "revenue") is > 0 and var revenueVal ? revenueVal : null;
+                detail.VoteCount = GetInt(root, "vote_count");
                 detail.NumberOfSeasons = GetInt(root, "number_of_seasons");
                 detail.NumberOfEpisodes = GetInt(root, "number_of_episodes");
+                detail.Certification = ExtractCertification(root, normType);
 
-                if (root.TryGetProperty("credits", out var credits) && credits.TryGetProperty("cast", out var castArr) && castArr.ValueKind == JsonValueKind.Array)
+                if (root.TryGetProperty("external_ids", out var extIds) && extIds.ValueKind == JsonValueKind.Object)
                 {
-                    foreach (var c in castArr.EnumerateArray().Take(12))
+                    detail.ImdbId = GetString(extIds, "imdb_id");
+                }
+                else
+                {
+                    detail.ImdbId = GetString(root, "imdb_id");
+                }
+
+                if (normType == "tv" && root.TryGetProperty("created_by", out var creatorsArr) && creatorsArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var cr in creatorsArr.EnumerateArray())
                     {
-                        var profile = GetString(c, "profile_path");
-                        detail.Cast.Add(new CastMemberDto
+                        var cname = GetString(cr, "name");
+                        if (!string.IsNullOrWhiteSpace(cname) && !detail.Directors.Contains(cname, StringComparer.OrdinalIgnoreCase))
                         {
-                            Id = GetInt(c, "id") ?? 0,
-                            Name = GetString(c, "name") ?? string.Empty,
-                            Character = GetString(c, "character"),
-                            ProfileUrl = string.IsNullOrWhiteSpace(profile) ? null : ImageBaseProfile + profile,
-                        });
+                            detail.Directors.Add(cname);
+                        }
                     }
+                }
+
+                if (root.TryGetProperty("credits", out var credits) && credits.ValueKind == JsonValueKind.Object)
+                {
+                    if (credits.TryGetProperty("cast", out var castArr) && castArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var c in castArr.EnumerateArray().Take(18))
+                        {
+                            var profile = GetString(c, "profile_path");
+                            detail.Cast.Add(new CastMemberDto
+                            {
+                                Id = GetInt(c, "id") ?? 0,
+                                Name = GetString(c, "name") ?? string.Empty,
+                                Character = GetString(c, "character"),
+                                ProfileUrl = string.IsNullOrWhiteSpace(profile) ? null : ImageBaseProfile + profile,
+                            });
+                        }
+                    }
+
+                    if (credits.TryGetProperty("crew", out var crewArr) && crewArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var cr in crewArr.EnumerateArray())
+                        {
+                            var name = GetString(cr, "name");
+                            var job = GetString(cr, "job");
+                            var dept = GetString(cr, "department");
+                            if (string.IsNullOrWhiteSpace(name))
+                            {
+                                continue;
+                            }
+
+                            if (string.Equals(job, "Director", StringComparison.OrdinalIgnoreCase)
+                                && !detail.Directors.Contains(name, StringComparer.OrdinalIgnoreCase))
+                            {
+                                detail.Directors.Add(name);
+                            }
+                            else if ((string.Equals(dept, "Writing", StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(job, "Screenplay", StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(job, "Writer", StringComparison.OrdinalIgnoreCase))
+                                && detail.Writers.Count < 4
+                                && !detail.Writers.Contains(name, StringComparer.OrdinalIgnoreCase))
+                            {
+                                detail.Writers.Add(name);
+                            }
+                        }
+                    }
+                }
+
+                if (normType == "tv" && root.TryGetProperty("networks", out var networksArr) && networksArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var n in networksArr.EnumerateArray())
+                    {
+                        var nName = GetString(n, "name");
+                        if (!string.IsNullOrWhiteSpace(nName) && !detail.Studios.Contains(nName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            detail.Studios.Add(nName);
+                        }
+                    }
+                }
+
+                if (root.TryGetProperty("production_companies", out var compArr) && compArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var co in compArr.EnumerateArray().Take(6))
+                    {
+                        var coName = GetString(co, "name");
+                        if (!string.IsNullOrWhiteSpace(coName) && !detail.Studios.Contains(coName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            detail.Studios.Add(coName);
+                        }
+                    }
+                }
+
+                if (root.TryGetProperty("production_countries", out var countryArr) && countryArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var co in countryArr.EnumerateArray())
+                    {
+                        var coName = GetString(co, "name");
+                        if (!string.IsNullOrWhiteSpace(coName) && !detail.Countries.Contains(coName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            detail.Countries.Add(coName);
+                        }
+                    }
+                }
+
+                if (root.TryGetProperty("keywords", out var kwNode) && kwNode.ValueKind == JsonValueKind.Object)
+                {
+                    var kwProp = normType == "tv" ? "results" : "keywords";
+                    if (kwNode.TryGetProperty(kwProp, out var kwArr) && kwArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var kw in kwArr.EnumerateArray().Take(10))
+                        {
+                            var kwName = GetString(kw, "name");
+                            if (!string.IsNullOrWhiteSpace(kwName))
+                            {
+                                detail.Keywords.Add(kwName);
+                            }
+                        }
+                    }
+                }
+
+                if (root.TryGetProperty("videos", out var videosNode)
+                    && videosNode.TryGetProperty("results", out var videosArr)
+                    && videosArr.ValueKind == JsonValueKind.Array)
+                {
+                    var candidates = new List<(int Priority, MediaVideoDto Video)>();
+                    foreach (var v in videosArr.EnumerateArray())
+                    {
+                        var site = GetString(v, "site");
+                        var key = GetString(v, "key");
+                        var type = GetString(v, "type") ?? string.Empty;
+                        var name = GetString(v, "name") ?? type;
+                        if (!string.Equals(site, "YouTube", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(key))
+                        {
+                            continue;
+                        }
+
+                        var isOfficial = v.TryGetProperty("official", out var offEl) && offEl.ValueKind == JsonValueKind.True;
+                        var langCode = GetString(v, "iso_639_1") ?? string.Empty;
+                        var priority = 100;
+                        if (string.Equals(type, "Trailer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            priority -= 40;
+                        }
+                        else if (string.Equals(type, "Teaser", StringComparison.OrdinalIgnoreCase))
+                        {
+                            priority -= 20;
+                        }
+
+                        if (isOfficial)
+                        {
+                            priority -= 15;
+                        }
+
+                        if (string.Equals(langCode, "pt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            priority -= 10;
+                        }
+
+                        candidates.Add((priority, new MediaVideoDto
+                        {
+                            Key = key,
+                            Name = name,
+                            Site = "YouTube",
+                            Type = type,
+                            Url = $"https://www.youtube.com/watch?v={key}",
+                        }));
+                    }
+
+                    detail.Trailers.AddRange(candidates
+                        .OrderBy(c => c.Priority)
+                        .Select(c => c.Video)
+                        .GroupBy(v => v.Key, StringComparer.Ordinal)
+                        .Select(g => g.First())
+                        .Take(6));
                 }
 
                 if (root.TryGetProperty("seasons", out var seasonsArr) && seasonsArr.ValueKind == JsonValueKind.Array)
@@ -292,17 +471,29 @@ public sealed class TmdbService
                         {
                             SeasonNumber = sNum,
                             Name = GetString(s, "name") ?? $"Temporada {sNum}",
+                            Overview = GetString(s, "overview"),
                             EpisodeCount = GetInt(s, "episode_count") ?? 0,
                             PosterUrl = BuildPosterUrl(GetString(s, "poster_path")),
                             AirDate = GetString(s, "air_date"),
                         });
                     }
                 }
+
+                rawRecommendations = ParseNestedSummaryList(root, "recommendations", normType, 14);
+                rawSimilar = ParseNestedSummaryList(root, "similar", normType, 14);
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Could not parse cached TMDB MetadataJson for {MediaType}/{TmdbId}", normType, tmdbId);
             }
+        }
+
+        var combinedRelated = rawRecommendations.Concat(rawSimilar).ToList();
+        if (combinedRelated.Count > 0)
+        {
+            await EnrichSummariesAsync(combinedRelated, currentUserId, ct).ConfigureAwait(false);
+            detail.Recommendations = rawRecommendations;
+            detail.Similar = rawSimilar;
         }
 
         await using var db = _dbFactory.CreateDbContext();
@@ -775,8 +966,145 @@ public sealed class TmdbService
     private static int? GetInt(JsonElement el, string prop)
         => el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
 
+    private static long? GetLong(JsonElement el, string prop)
+        => el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var l) ? l : null;
+
     private static double? GetDouble(JsonElement el, string prop)
         => el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+
+    private static string? ExtractCertification(JsonElement root, string mediaType)
+    {
+        if (mediaType == "tv")
+        {
+            if (root.TryGetProperty("content_ratings", out var crNode)
+                && crNode.TryGetProperty("results", out var crArr)
+                && crArr.ValueKind == JsonValueKind.Array)
+            {
+                string? usRating = null;
+                foreach (var entry in crArr.EnumerateArray())
+                {
+                    var iso = GetString(entry, "iso_3166_1");
+                    var rating = GetString(entry, "rating");
+                    if (string.IsNullOrWhiteSpace(rating))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(iso, "BR", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return rating;
+                    }
+
+                    if (string.Equals(iso, "US", StringComparison.OrdinalIgnoreCase))
+                    {
+                        usRating = rating;
+                    }
+                }
+
+                return usRating;
+            }
+
+            return null;
+        }
+
+        if (root.TryGetProperty("release_dates", out var rdNode)
+            && rdNode.TryGetProperty("results", out var rdArr)
+            && rdArr.ValueKind == JsonValueKind.Array)
+        {
+            string? usCert = null;
+            foreach (var entry in rdArr.EnumerateArray())
+            {
+                var iso = GetString(entry, "iso_3166_1");
+                if (!entry.TryGetProperty("release_dates", out var dates) || dates.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                string? cert = null;
+                foreach (var d in dates.EnumerateArray())
+                {
+                    var c = GetString(d, "certification");
+                    if (!string.IsNullOrWhiteSpace(c))
+                    {
+                        cert = c;
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(cert))
+                {
+                    continue;
+                }
+
+                if (string.Equals(iso, "BR", StringComparison.OrdinalIgnoreCase))
+                {
+                    return cert;
+                }
+
+                if (string.Equals(iso, "US", StringComparison.OrdinalIgnoreCase))
+                {
+                    usCert = cert;
+                }
+            }
+
+            return usCert;
+        }
+
+        return null;
+    }
+
+    private static List<MediaSummaryDto> ParseNestedSummaryList(JsonElement root, string propertyName, string fallbackMediaType, int limit)
+    {
+        var list = new List<MediaSummaryDto>();
+        if (!root.TryGetProperty(propertyName, out var node)
+            || !node.TryGetProperty("results", out var arr)
+            || arr.ValueKind != JsonValueKind.Array)
+        {
+            return list;
+        }
+
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (list.Count >= limit)
+            {
+                break;
+            }
+
+            var rawType = GetString(el, "media_type") ?? fallbackMediaType;
+            if (rawType is not ("movie" or "tv"))
+            {
+                continue;
+            }
+
+            var id = GetInt(el, "id") ?? 0;
+            if (id <= 0)
+            {
+                continue;
+            }
+
+            var title = GetString(el, rawType == "tv" ? "name" : "title") ?? string.Empty;
+            var origTitle = GetString(el, rawType == "tv" ? "original_name" : "original_title");
+            var poster = GetString(el, "poster_path");
+            var backdrop = GetString(el, "backdrop_path");
+            var date = GetString(el, rawType == "tv" ? "first_air_date" : "release_date");
+            var vote = GetDouble(el, "vote_average");
+
+            list.Add(new MediaSummaryDto
+            {
+                TmdbId = id,
+                MediaType = rawType,
+                Title = title,
+                OriginalTitle = origTitle,
+                Overview = GetString(el, "overview"),
+                PosterUrl = BuildPosterUrl(poster),
+                BackdropUrl = BuildBackdropUrl(backdrop),
+                ReleaseYear = ParseYear(date),
+                TmdbRating = vote.HasValue ? Math.Round(vote.Value, 1) : null,
+            });
+        }
+
+        return list;
+    }
 
     private static int? ParseYear(string? dateStr)
         => !string.IsNullOrWhiteSpace(dateStr) && dateStr.Length >= 4 && int.TryParse(dateStr.AsSpan(0, 4), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y) ? y : null;

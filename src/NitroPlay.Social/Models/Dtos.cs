@@ -57,13 +57,43 @@ public sealed class CatalogDetailDto
 
     public string? Status { get; set; }
 
+    public string? Certification { get; set; }
+
+    public string? ReleaseDate { get; set; }
+
+    public string? OriginalLanguage { get; set; }
+
+    public long? Budget { get; set; }
+
+    public long? Revenue { get; set; }
+
+    public int? VoteCount { get; set; }
+
+    public string? ImdbId { get; set; }
+
     public int? NumberOfSeasons { get; set; }
 
     public int? NumberOfEpisodes { get; set; }
 
+    public List<string> Directors { get; set; } = new();
+
+    public List<string> Writers { get; set; } = new();
+
+    public List<string> Studios { get; set; } = new();
+
+    public List<string> Countries { get; set; } = new();
+
+    public List<string> Keywords { get; set; } = new();
+
     public List<CastMemberDto> Cast { get; set; } = new();
 
+    public List<MediaVideoDto> Trailers { get; set; } = new();
+
     public List<SeasonSummaryDto> Seasons { get; set; } = new();
+
+    public List<MediaSummaryDto> Recommendations { get; set; } = new();
+
+    public List<MediaSummaryDto> Similar { get; set; } = new();
 
     public bool InMyWatchlist { get; set; }
 
@@ -74,6 +104,19 @@ public sealed class CatalogDetailDto
     public List<WatchSessionDto> FriendsSessions { get; set; } = new();
 
     public List<FriendRatingSummaryDto> FriendsRatings { get; set; } = new();
+}
+
+public sealed class MediaVideoDto
+{
+    public string Key { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Site { get; set; } = "YouTube";
+
+    public string Type { get; set; } = "Trailer";
+
+    public string Url { get; set; } = string.Empty;
 }
 
 public sealed class CastMemberDto
@@ -92,6 +135,8 @@ public sealed class SeasonSummaryDto
     public int SeasonNumber { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string? Overview { get; set; }
 
     public int EpisodeCount { get; set; }
 
@@ -598,6 +643,10 @@ public sealed class DiscoverHomeDto
     public List<MediaSummaryDto> PopularSeries { get; set; } = new();
 
     public List<MediaSummaryDto> UpcomingMovies { get; set; } = new();
+
+    public List<MediaSummaryDto> TopRatedMovies { get; set; } = new();
+
+    public List<MediaSummaryDto> TopRatedSeries { get; set; } = new();
 }
 
 public sealed class NitroPlayStatusDto
