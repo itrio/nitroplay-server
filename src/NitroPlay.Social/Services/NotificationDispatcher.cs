@@ -298,7 +298,7 @@ public sealed class NotificationDispatcher
             await client.AuthenticateAsync(s.SmtpUsername.Trim(), s.SmtpPassword ?? string.Empty, ct).ConfigureAwait(false);
         }
 
-        await client.SendAsync(message, ct).ConfigureAwait(false);
+        await client.SendAsync(FormatOptions.Default, new SmtpSendRequest(message), ct).ConfigureAwait(false);
         await client.DisconnectAsync(true, ct).ConfigureAwait(false);
 
         _logger.LogInformation(
