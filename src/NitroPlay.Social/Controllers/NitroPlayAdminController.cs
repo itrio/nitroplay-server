@@ -59,7 +59,7 @@ public sealed class NitroPlayAdminController : BaseJellyfinApiController
         }
 
         entity.PublicBaseUrl = string.IsNullOrWhiteSpace(dto.PublicBaseUrl)
-            ? "https://nitroplay.c-lot.co"
+            ? "https://play.itrio.com.br"
             : dto.PublicBaseUrl.Trim().TrimEnd('/');
 
         if (!string.IsNullOrWhiteSpace(dto.TmdbApiKey))
@@ -187,7 +187,7 @@ public sealed class NitroPlayAdminController : BaseJellyfinApiController
         var envTmdb = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("NITROPLAY_TMDB_API_KEY"));
         return new SocialAdminSettingsDto
         {
-            PublicBaseUrl = s?.PublicBaseUrl ?? "https://nitroplay.c-lot.co",
+            PublicBaseUrl = s?.PublicBaseUrl ?? "https://play.itrio.com.br",
             TmdbApiKey = null,
             HasTmdbApiKey = !string.IsNullOrWhiteSpace(s?.TmdbApiKey) || envTmdb,
             TmdbLanguage = s?.TmdbLanguage ?? "pt-BR",

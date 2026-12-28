@@ -49,7 +49,7 @@ public sealed class NotificationDispatcher
         var settings = await db.AdminSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct).ConfigureAwait(false);
         var prefs = await db.UserNotificationPrefs.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, ct).ConfigureAwait(false);
 
-        var publicBase = (settings?.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
+        var publicBase = (settings?.PublicBaseUrl ?? "https://play.itrio.com.br").TrimEnd('/');
         var fullActionUrl = ResolvePublicUrl(publicBase, actionPath);
         var absolutePosterUrl = ResolvePosterUrl(publicBase, posterUrl);
 
@@ -125,7 +125,7 @@ public sealed class NotificationDispatcher
             return;
         }
 
-        var publicBase = (settings.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
+        var publicBase = (settings.PublicBaseUrl ?? "https://play.itrio.com.br").TrimEnd('/');
         var fullActionUrl = ResolvePublicUrl(publicBase, actionPath);
         var absolutePosterUrl = ResolvePosterUrl(publicBase, posterUrl);
 
@@ -158,7 +158,7 @@ public sealed class NotificationDispatcher
             return results;
         }
 
-        var publicBase = (settings.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
+        var publicBase = (settings.PublicBaseUrl ?? "https://play.itrio.com.br").TrimEnd('/');
         var discoverUrl = $"{publicBase}/web/#/nitroplay/discover";
         const string title = "Teste de notificação da NitroPlay";
         const string body = "Se você recebeu esta mensagem, os envios de e-mail da NitroPlay estão configurados e funcionando perfeitamente.";
@@ -362,7 +362,7 @@ public sealed class NotificationDispatcher
             return email[(atIdx + 1)..].Trim();
         }
 
-        return "nitroplay.c-lot.co";
+        return "play.itrio.com.br";
     }
 
     private static string ExtractHostLabel(string publicBase)
@@ -376,14 +376,14 @@ public sealed class NotificationDispatcher
     {
         return type switch
         {
-            "tagged_watch" => ("ASSISTIRAM JUNTOS", "#00a4dc", "Avaliar agora na NitroPlay"),
-            "request_new" => ("NOVO PEDIDO", "#f2b01e", "Ver pedidos na NitroPlay"),
-            "request_available" => ("JÁ DISPONÍVEL", "#4caf50", "Assistir na NitroPlay"),
-            "request_update" => ("PEDIDO ATUALIZADO", "#00a4dc", "Ver pedidos na NitroPlay"),
-            "rating" => ("NOVA AVALIAÇÃO", "#f2b01e", "Ver avaliação na NitroPlay"),
-            "reaction" or "comment" => ("ATIVIDADE SOCIAL", "#00a4dc", "Abrir feed na NitroPlay"),
-            "test" => ("TESTE DE CONEXÃO", "#4caf50", "Abrir a NitroPlay"),
-            _ => ("NITROPLAY", "#00a4dc", "Abrir na NitroPlay"),
+            "tagged_watch" => ("ASSISTIRAM JUNTOS", "#ea6c15", "Avaliar agora na NitroPlay"),
+            "request_new" => ("NOVO PEDIDO", "#d97706", "Ver pedidos na NitroPlay"),
+            "request_available" => ("JÁ DISPONÍVEL", "#16a34a", "Assistir na NitroPlay"),
+            "request_update" => ("PEDIDO ATUALIZADO", "#ea6c15", "Ver pedidos na NitroPlay"),
+            "rating" => ("NOVA AVALIAÇÃO", "#d97706", "Ver avaliação na NitroPlay"),
+            "reaction" or "comment" => ("ATIVIDADE SOCIAL", "#ea6c15", "Abrir feed na NitroPlay"),
+            "test" => ("NOTIFICAÇÕES ATIVAS", "#16a34a", "Abrir a NitroPlay"),
+            _ => ("NITROPLAY", "#ea6c15", "Abrir na NitroPlay"),
         };
     }
 
@@ -425,78 +425,81 @@ public sealed class NotificationDispatcher
         var encSettings = WebUtility.HtmlEncode(settingsUrl);
         var encHost = WebUtility.HtmlEncode(hostLabel);
 
-        var posterCell = string.IsNullOrWhiteSpace(posterUrl)
-            ? string.Empty
+        var hasPoster = !string.IsNullOrWhiteSpace(posterUrl);
+        var contentRow = hasPoster
+            ? $@"
+                <tr>
+                  <td width=""122"" valign=""top"" style=""padding:0 22px 0 0;"">
+                    <a href=""{encAction}"" style=""text-decoration:none;"">
+                      <img src=""{WebUtility.HtmlEncode(posterUrl)}"" alt=""{encTitle}"" width=""108"" style=""display:block;width:108px;height:auto;border-radius:10px;border:1px solid #e5e7eb;background-color:#f3f4f6;"" />
+                    </a>
+                  </td>
+                  <td valign=""top"">
+                    <div style=""margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:{badgeColor};"">{encBadge}</div>
+                    <h1 style=""margin:0 0 10px 0;font-size:20px;line-height:1.3;font-weight:700;color:#111827;"">{encTitle}</h1>
+                    <p style=""margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#4b5563;"">{encBody}</p>
+                    <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" border=""0"">
+                      <tr>
+                        <td align=""center"" bgcolor=""#ea6c15"" style=""border-radius:10px;"">
+                          <a href=""{encAction}"" target=""_blank"" style=""display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;background-color:#ea6c15;"">{encCta}</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>"
             : $@"
-                <td width=""126"" valign=""top"" style=""padding:0 20px 0 0;"">
-                  <a href=""{encAction}"" style=""text-decoration:none;"">
-                    <img src=""{WebUtility.HtmlEncode(posterUrl)}"" alt=""{encTitle}"" width=""112"" style=""display:block;width:112px;height:auto;border-radius:8px;border:1px solid #2e2e2e;background-color:#262626;"" />
-                  </a>
-                </td>";
+                <tr>
+                  <td align=""center"" style=""text-align:center;"">
+                    <div style=""margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:{badgeColor};"">{encBadge}</div>
+                    <h1 style=""margin:0 0 12px 0;font-size:22px;line-height:1.3;font-weight:700;color:#111827;"">{encTitle}</h1>
+                    <p style=""margin:0 0 26px 0;font-size:15px;line-height:1.65;color:#4b5563;max-width:440px;"">{encBody}</p>
+                    <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" border=""0"" align=""center"">
+                      <tr>
+                        <td align=""center"" bgcolor=""#ea6c15"" style=""border-radius:10px;"">
+                          <a href=""{encAction}"" target=""_blank"" style=""display:inline-block;padding:13px 28px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;background-color:#ea6c15;"">{encCta}</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>";
 
         return $@"<!DOCTYPE html>
 <html lang=""pt-BR"">
 <head>
   <meta charset=""utf-8"" />
   <meta name=""viewport"" content=""width=device-width,initial-scale=1.0"" />
-  <meta name=""color-scheme"" content=""dark"" />
   <title>{encTitle}</title>
 </head>
-<body style=""margin:0;padding:0;background-color:#101010;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',Helvetica,Arial,sans-serif;color:#f3f4f6;"">
+<body style=""margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#111827;"">
   <div style=""display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;"">{encBody}</div>
-  <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""background-color:#101010;padding:28px 14px;"">
+  <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""background-color:#f3f4f6;padding:32px 16px;"">
     <tr>
       <td align=""center"">
-        <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""max-width:560px;background-color:#1c1c1c;border:1px solid #2c2c2c;border-radius:12px;overflow:hidden;"">
+        <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;"">
           <tr>
-            <td style=""height:4px;background-color:#00a4dc;background-image:linear-gradient(90deg,#00a4dc 0%,#38bdf8 100%);font-size:0;line-height:0;"">&nbsp;</td>
+            <td style=""height:4px;background-color:#ea6c15;background-image:linear-gradient(90deg,#f59e0b 0%,#ea6c15 55%,#1e3a5f 100%);font-size:0;line-height:0;"">&nbsp;</td>
           </tr>
           <tr>
-            <td style=""padding:22px 26px 18px 26px;border-bottom:1px solid #2a2a2a;"">
-              <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
-                <tr>
-                  <td align=""left"" valign=""middle"">
-                    <a href=""{encAction}"" style=""text-decoration:none;color:#ffffff;"">
-                      <img src=""{encLogo}"" alt=""NitroPlay"" height=""32"" style=""display:block;height:32px;width:auto;border:0;"" />
-                    </a>
-                  </td>
-                  <td align=""right"" valign=""middle"">
-                    <span style=""display:inline-block;padding:4px 10px;border-radius:999px;background-color:#262626;border:1px solid {badgeColor};color:{badgeColor};font-size:11px;font-weight:700;letter-spacing:0.6px;line-height:1.2;"">{encBadge}</span>
-                  </td>
-                </tr>
-              </table>
+            <td align=""center"" style=""padding:28px 32px 20px 32px;border-bottom:1px solid #f0f1f3;"">
+              <a href=""{encAction}"" style=""text-decoration:none;display:inline-block;"">
+                <img src=""{encLogo}"" alt=""NitroPlay"" height=""52"" style=""display:block;height:52px;width:auto;border:0;"" />
+              </a>
             </td>
           </tr>
           <tr>
-            <td style=""padding:26px;"">
+            <td style=""padding:32px 34px 36px 34px;"">
               <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
-                <tr>
-                  {posterCell}
-                  <td valign=""top"">
-                    <h1 style=""margin:0 0 12px 0;font-size:20px;line-height:1.3;font-weight:700;color:#ffffff;"">{encTitle}</h1>
-                    <p style=""margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#d1d5db;"">{encBody}</p>
-                    <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" border=""0"">
-                      <tr>
-                        <td align=""center"" bgcolor=""#00a4dc"" style=""border-radius:8px;"">
-                          <a href=""{encAction}"" target=""_blank"" style=""display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;background-color:#00a4dc;"">{encCta}</a>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
+                {contentRow}
               </table>
             </td>
           </tr>
+        </table>
+        <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""max-width:560px;"">
           <tr>
-            <td style=""padding:16px 26px 20px 26px;background-color:#151515;border-top:1px solid #262626;"">
-              <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
-                <tr>
-                  <td style=""font-size:12px;line-height:1.5;color:#8b949e;"">
-                    Enviado pela sua instância <strong style=""color:#c9d1d9;"">NitroPlay</strong> ({encHost}).<br />
-                    <a href=""{encSettings}"" style=""color:#00a4dc;text-decoration:none;"">Gerenciar preferências de notificação</a>
-                  </td>
-                </tr>
-              </table>
+            <td align=""center"" style=""padding:20px 16px 4px 16px;font-size:12px;line-height:1.6;color:#6b7280;"">
+              NitroPlay · <a href=""{encAction}"" style=""color:#4b5563;text-decoration:none;"">{encHost}</a>
+              <br />
+              <a href=""{encSettings}"" style=""color:#ea6c15;text-decoration:none;"">Gerenciar preferências de notificação</a>
             </td>
           </tr>
         </table>

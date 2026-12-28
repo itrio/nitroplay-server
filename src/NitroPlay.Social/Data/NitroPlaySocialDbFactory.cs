@@ -71,7 +71,7 @@ public sealed class NitroPlaySocialDbFactory : IDisposable
                 db.AdminSettings.Add(new SocialAdminSettingsEntity
                 {
                     Id = 1,
-                    PublicBaseUrl = Environment.GetEnvironmentVariable("NITROPLAY_PUBLIC_URL") ?? "https://nitroplay.c-lot.co",
+                    PublicBaseUrl = Environment.GetEnvironmentVariable("NITROPLAY_PUBLIC_URL") ?? "https://play.itrio.com.br",
                     TmdbApiKey = Environment.GetEnvironmentVariable("NITROPLAY_TMDB_API_KEY"),
                     TmdbLanguage = "pt-BR",
                     UpdatedAtUtc = DateTime.UtcNow,

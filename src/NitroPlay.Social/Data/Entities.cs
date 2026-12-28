@@ -392,7 +392,7 @@ public sealed class SocialAdminSettingsEntity
     public int Id { get; set; } = 1;
 
     [MaxLength(512)]
-    public string? PublicBaseUrl { get; set; } = "https://nitroplay.c-lot.co";
+    public string? PublicBaseUrl { get; set; } = "https://play.itrio.com.br";
 
     [MaxLength(512)]
     public string? TmdbApiKey { get; set; }
