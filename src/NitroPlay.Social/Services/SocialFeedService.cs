@@ -182,7 +182,7 @@ public sealed class SocialFeedService
                 "reaction",
                 $"{actor.Name} reagiu {cleanEmoji}",
                 $"{actor.Name} reagiu com {cleanEmoji} à sua atividade na NitroPlay.",
-                "/web/index.html#!/nitroplay/feed",
+                "/web/#/nitroplay/feed",
                 null,
                 ev.Id,
                 ct).ConfigureAwait(false);
@@ -226,7 +226,7 @@ public sealed class SocialFeedService
                 "comment",
                 $"Novo comentário de {author.Name}",
                 $"{author.Name}: \"{preview}\"",
-                "/web/index.html#!/nitroplay/feed",
+                "/web/#/nitroplay/feed",
                 null,
                 ev.Id,
                 ct).ConfigureAwait(false);

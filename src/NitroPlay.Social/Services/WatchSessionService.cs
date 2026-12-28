@@ -195,7 +195,7 @@ public sealed class WatchSessionService
             var posterUrl = TmdbService.BuildPosterUrl(cached.PosterPath);
             var notifTitle = $"Assistiram juntos: {cached.Title}";
             var notifBody = $"{creatorSummary.Name} registrou que vocês assistiram {cached.Title} juntos em {dateLabel}{locationSuffix}. Já entrou no seu diário — que nota você dá?";
-            var actionPath = $"/web/index.html#!/nitroplay/session/{session.Id:N}";
+            var actionPath = $"/web/#/nitroplay/session/{session.Id:N}";
 
             foreach (var friendId in companionIds)
             {
@@ -286,7 +286,7 @@ public sealed class WatchSessionService
                 "rating",
                 $"{rater.Name} avaliou {cached.Title}",
                 $"{rater.Name} deu {starsText} para {cached.Title} que vocês assistiram juntos!",
-                $"/web/index.html#!/nitroplay/session/{session.Id:N}",
+                $"/web/#/nitroplay/session/{session.Id:N}",
                 TmdbService.BuildPosterUrl(cached.PosterPath),
                 session.Id,
                 ct).ConfigureAwait(false);

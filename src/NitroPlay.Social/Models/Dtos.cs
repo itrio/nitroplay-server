@@ -716,3 +716,23 @@ public sealed class RenameDeviceRequest
 {
     public string? CustomLocationName { get; set; }
 }
+
+public sealed class AdminUserContactDto
+{
+    public UserSummaryDto User { get; set; } = new();
+
+    public string? Email { get; set; }
+
+    public bool NotifyEmail { get; set; } = true;
+
+    public bool NotifyInApp { get; set; } = true;
+
+    public bool NotifyExternal { get; set; } = true;
+}
+
+public sealed class UpdateAdminUserContactRequest
+{
+    public string? Email { get; set; }
+
+    public bool NotifyEmail { get; set; } = true;
+}

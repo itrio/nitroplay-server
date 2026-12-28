@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Api;
@@ -22,11 +23,16 @@ public sealed class NitroPlayAdminController : BaseJellyfinApiController
 {
     private readonly NitroPlaySocialDbFactory _dbFactory;
     private readonly NotificationDispatcher _notifications;
+    private readonly UserLookupHelper _userLookup;
 
-    public NitroPlayAdminController(NitroPlaySocialDbFactory dbFactory, NotificationDispatcher notifications)
+    public NitroPlayAdminController(
+        NitroPlaySocialDbFactory dbFactory,
+        NotificationDispatcher notifications,
+        UserLookupHelper userLookup)
     {
         _dbFactory = dbFactory;
         _notifications = notifications;
+        _userLookup = userLookup;
     }
 
     [HttpGet("Settings")]
@@ -111,6 +117,66 @@ public sealed class NitroPlayAdminController : BaseJellyfinApiController
         var adminUserId = User.GetUserId();
         var results = await _notifications.TestChannelsAsync(adminUserId, cancellationToken).ConfigureAwait(false);
         return results;
+    }
+
+    [HttpGet("Users")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<AdminUserContactDto>>> GetUsersContacts(CancellationToken cancellationToken)
+    {
+        var users = _userLookup.GetAllUsers();
+        await using var db = _dbFactory.CreateDbContext();
+        var prefsList = await db.UserNotificationPrefs.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        var prefsMap = prefsList.ToDictionary(p => p.UserId);
+
+        var result = users.Select(u =>
+        {
+            prefsMap.TryGetValue(u.Id, out var pref);
+            return new AdminUserContactDto
+            {
+                User = u,
+                Email = pref?.Email,
+                NotifyEmail = pref?.NotifyEmail ?? true,
+                NotifyInApp = pref?.NotifyInApp ?? true,
+                NotifyExternal = pref?.NotifyExternal ?? true,
+            };
+        }).ToList();
+
+        return result;
+    }
+
+    [HttpPut("Users/{userId:guid}/Contact")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AdminUserContactDto>> UpdateUserContact(
+        [FromRoute] Guid userId,
+        [FromBody] UpdateAdminUserContactRequest request,
+        CancellationToken cancellationToken)
+    {
+        await using var db = _dbFactory.CreateDbContext();
+        var entity = await db.UserNotificationPrefs.FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken).ConfigureAwait(false);
+        if (entity is null)
+        {
+            entity = new UserNotificationPrefsEntity
+            {
+                UserId = userId,
+                NotifyInApp = true,
+                NotifyEmail = request.NotifyEmail,
+                NotifyExternal = true,
+            };
+            db.UserNotificationPrefs.Add(entity);
+        }
+
+        entity.Email = TrimOrNull(request.Email);
+        entity.NotifyEmail = request.NotifyEmail;
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return new AdminUserContactDto
+        {
+            User = _userLookup.GetSummary(userId),
+            Email = entity.Email,
+            NotifyEmail = entity.NotifyEmail,
+            NotifyInApp = entity.NotifyInApp,
+            NotifyExternal = entity.NotifyExternal,
+        };
     }
 
     private static string? TrimOrNull(string? value)

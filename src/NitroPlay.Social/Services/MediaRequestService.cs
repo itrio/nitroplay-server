@@ -114,7 +114,7 @@ public sealed class MediaRequestService
                 "request_new",
                 $"Novo pedido: {cached.Title}{yearLabel}",
                 $"{requester.Name} pediu {typeLabel} {cached.Title}{yearLabel}{noteText}.",
-                "/web/index.html#!/nitroplay/requests",
+                "/web/#/nitroplay/requests",
                 TmdbService.BuildPosterUrl(cached.PosterPath),
                 entity.Id,
                 ct).ConfigureAwait(false);
@@ -410,21 +410,21 @@ public sealed class MediaRequestService
                 title = $"Já disponível: {cached.Title}!";
                 body = $"{cached.Title} que você pediu já chegou na NitroPlay! É só dar o play.";
                 actionPath = req.FulfilledJellyfinItemId.HasValue
-                    ? $"/web/index.html#!/details?id={req.FulfilledJellyfinItemId.Value:N}"
-                    : $"/web/index.html#!/nitroplay/title/{req.MediaType}/{req.TmdbId}";
+                    ? $"/web/#/details?id={req.FulfilledJellyfinItemId.Value:N}"
+                    : $"/web/#/nitroplay/title/{req.MediaType}/{req.TmdbId}";
                 break;
 
             case "approved":
                 title = $"Pedido aprovado: {cached.Title}";
                 body = $"Seu pedido de {cached.Title} foi aprovado e está sendo providenciado!";
-                actionPath = "/web/index.html#!/nitroplay/requests";
+                actionPath = "/web/#/nitroplay/requests";
                 break;
 
             case "declined":
                 var reason = string.IsNullOrWhiteSpace(req.AdminNote) ? string.Empty : $" Motivo: {req.AdminNote}";
                 title = $"Pedido recusado: {cached.Title}";
                 body = $"O pedido de {cached.Title} não pôde ser atendido.{reason}";
-                actionPath = "/web/index.html#!/nitroplay/requests";
+                actionPath = "/web/#/nitroplay/requests";
                 break;
 
             default:

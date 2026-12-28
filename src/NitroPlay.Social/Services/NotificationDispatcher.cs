@@ -2,13 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
-using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MailKit.Net.Smtp;
+using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using MimeKit;
+using MimeKit.Utils;
 using NitroPlay.Social.Data;
 
 namespace NitroPlay.Social.Services;
@@ -47,9 +50,8 @@ public sealed class NotificationDispatcher
         var prefs = await db.UserNotificationPrefs.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, ct).ConfigureAwait(false);
 
         var publicBase = (settings?.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
-        var fullActionUrl = string.IsNullOrWhiteSpace(actionPath)
-            ? publicBase
-            : (actionPath.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? actionPath : publicBase + actionPath);
+        var fullActionUrl = ResolvePublicUrl(publicBase, actionPath);
+        var absolutePosterUrl = ResolvePosterUrl(publicBase, posterUrl);
 
         if (prefs?.NotifyInApp != false)
         {
@@ -76,7 +78,10 @@ public sealed class NotificationDispatcher
         // Dispatch external channels asynchronously without failing the primary request
         if (prefs?.NotifyEmail == true && settings.SmtpEnabled && !string.IsNullOrWhiteSpace(prefs.Email))
         {
-            _ = SafeRunAsync(() => SendEmailAsync(settings, prefs.Email, title, body, fullActionUrl, posterUrl), "SMTP email");
+            var recipientEmail = prefs.Email.Trim();
+            _ = SafeRunAsync(
+                () => SendEmailAsync(settings, recipientEmail, type, title, body, fullActionUrl, absolutePosterUrl, publicBase, CancellationToken.None),
+                $"SMTP email ({recipientEmail})");
         }
 
         if (prefs?.NotifyExternal != false)
@@ -93,7 +98,7 @@ public sealed class NotificationDispatcher
 
             if (!string.IsNullOrWhiteSpace(prefs?.WebhookUrl))
             {
-                _ = SafeRunAsync(() => SendWebhookAsync(prefs.WebhookUrl, type, title, body, fullActionUrl, posterUrl), "User webhook");
+                _ = SafeRunAsync(() => SendWebhookAsync(prefs.WebhookUrl, type, title, body, fullActionUrl, absolutePosterUrl), "User webhook");
             }
         }
     }
@@ -121,7 +126,8 @@ public sealed class NotificationDispatcher
         }
 
         var publicBase = (settings.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
-        var fullActionUrl = string.IsNullOrWhiteSpace(actionPath) ? publicBase : publicBase + actionPath;
+        var fullActionUrl = ResolvePublicUrl(publicBase, actionPath);
+        var absolutePosterUrl = ResolvePosterUrl(publicBase, posterUrl);
 
         if (settings.TelegramEnabled && !string.IsNullOrWhiteSpace(settings.TelegramBotToken) && !string.IsNullOrWhiteSpace(settings.TelegramAdminChatId))
         {
@@ -135,7 +141,7 @@ public sealed class NotificationDispatcher
 
         if (settings.WebhookEnabled && !string.IsNullOrWhiteSpace(settings.AdminWebhookUrl))
         {
-            _ = SafeRunAsync(() => SendWebhookAsync(settings.AdminWebhookUrl, type, title, body, fullActionUrl, posterUrl), "Admin webhook");
+            _ = SafeRunAsync(() => SendWebhookAsync(settings.AdminWebhookUrl, type, title, body, fullActionUrl, absolutePosterUrl), "Admin webhook");
         }
     }
 
@@ -153,19 +159,36 @@ public sealed class NotificationDispatcher
         }
 
         var publicBase = (settings.PublicBaseUrl ?? "https://nitroplay.c-lot.co").TrimEnd('/');
-        const string title = "Teste de Notificação — NitroPlay";
-        const string body = "Se você recebeu esta mensagem, as notificações da NitroPlay estão funcionando perfeitamente!";
+        var discoverUrl = $"{publicBase}/web/#/nitroplay/discover";
+        const string title = "Teste de notificação da NitroPlay";
+        const string body = "Se você recebeu esta mensagem, os envios de e-mail da NitroPlay estão configurados e funcionando perfeitamente.";
 
-        if (settings.SmtpEnabled && !string.IsNullOrWhiteSpace(prefs?.Email))
+        if (settings.SmtpEnabled)
         {
-            try
+            var targetEmail = !string.IsNullOrWhiteSpace(prefs?.Email)
+                ? prefs.Email.Trim()
+                : settings.SmtpFromEmail?.Trim();
+
+            if (string.IsNullOrWhiteSpace(settings.SmtpHost) || string.IsNullOrWhiteSpace(settings.SmtpFromEmail))
             {
-                await SendEmailAsync(settings, prefs.Email, title, body, publicBase, null).ConfigureAwait(false);
-                results["smtp"] = "OK";
+                results["smtp"] = "Erro: preencha o Host SMTP e o Email Remetente (From).";
             }
-            catch (Exception ex)
+            else if (string.IsNullOrWhiteSpace(targetEmail))
             {
-                results["smtp"] = "Erro: " + ex.Message;
+                results["smtp"] = "Erro: cadastre seu e-mail em Preferências para receber o teste.";
+            }
+            else
+            {
+                try
+                {
+                    await SendEmailAsync(settings, targetEmail, "test", title, body, discoverUrl, null, publicBase, ct).ConfigureAwait(false);
+                    results["smtp"] = $"OK (enviado para {targetEmail})";
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "SMTP test delivery failed to {Recipient} via {Host}:{Port}", targetEmail, settings.SmtpHost, settings.SmtpPort);
+                    results["smtp"] = "Erro: " + ex.Message;
+                }
             }
         }
 
@@ -173,7 +196,7 @@ public sealed class NotificationDispatcher
         {
             try
             {
-                await SendTelegramAsync(settings.TelegramBotToken, settings.TelegramAdminChatId, title, body, publicBase).ConfigureAwait(false);
+                await SendTelegramAsync(settings.TelegramBotToken, settings.TelegramAdminChatId, title, body, discoverUrl).ConfigureAwait(false);
                 results["telegram"] = "OK";
             }
             catch (Exception ex)
@@ -186,7 +209,7 @@ public sealed class NotificationDispatcher
         {
             try
             {
-                await SendEvolutionWhatsAppAsync(settings, settings.AdminWhatsAppPhone, title, body, publicBase).ConfigureAwait(false);
+                await SendEvolutionWhatsAppAsync(settings, settings.AdminWhatsAppPhone, title, body, discoverUrl).ConfigureAwait(false);
                 results["whatsapp"] = "OK";
             }
             catch (Exception ex)
@@ -199,7 +222,7 @@ public sealed class NotificationDispatcher
         {
             try
             {
-                await SendWebhookAsync(settings.AdminWebhookUrl, "test", title, body, publicBase, null).ConfigureAwait(false);
+                await SendWebhookAsync(settings.AdminWebhookUrl, "test", title, body, discoverUrl, null).ConfigureAwait(false);
                 results["webhook"] = "OK";
             }
             catch (Exception ex)
@@ -211,53 +234,283 @@ public sealed class NotificationDispatcher
         return results;
     }
 
-    private async Task SendEmailAsync(SocialAdminSettingsEntity s, string toEmail, string title, string body, string actionUrl, string? posterUrl)
+    private async Task SendEmailAsync(
+        SocialAdminSettingsEntity s,
+        string toEmail,
+        string type,
+        string title,
+        string body,
+        string actionUrl,
+        string? posterUrl,
+        string publicBase,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(s.SmtpHost) || string.IsNullOrWhiteSpace(s.SmtpFromEmail))
         {
             return;
         }
 
-        using var client = new SmtpClient(s.SmtpHost, s.SmtpPort)
+        var fromEmail = s.SmtpFromEmail.Trim();
+        var fromName = string.IsNullOrWhiteSpace(s.SmtpFromName) ? "NitroPlay" : s.SmtpFromName.Trim();
+        var senderDomain = ExtractDomain(fromEmail);
+
+        using var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(fromName, fromEmail));
+        message.To.Add(MailboxAddress.Parse(toEmail));
+        message.Subject = title;
+        message.Date = DateTimeOffset.UtcNow;
+        message.MessageId = MimeUtils.GenerateMessageId(senderDomain);
+
+        var (badgeText, badgeColor, ctaLabel) = GetEmailPresentation(type);
+        var settingsUrl = $"{publicBase}/web/#/nitroplay/settings";
+        var logoUrl = $"{publicBase}/web/assets/img/banner-light.png";
+        var hostLabel = ExtractHostLabel(publicBase);
+
+        var bodyBuilder = new BodyBuilder
         {
-            EnableSsl = s.SmtpUseSsl,
-            Timeout = 15000,
+            TextBody = BuildPlainTextEmail(title, body, actionUrl, settingsUrl),
+            HtmlBody = BuildNitroPlayHtmlEmail(
+                badgeText,
+                badgeColor,
+                title,
+                body,
+                ctaLabel,
+                actionUrl,
+                posterUrl,
+                logoUrl,
+                settingsUrl,
+                hostLabel),
         };
+        message.Body = bodyBuilder.ToMessageBody();
+
+        var secureOption = ResolveSecureSocketOptions(s.SmtpPort, s.SmtpUseSsl);
+
+        using var client = new SmtpClient
+        {
+            Timeout = 15000,
+            LocalDomain = senderDomain,
+        };
+
+        await client.ConnectAsync(s.SmtpHost.Trim(), s.SmtpPort, secureOption, ct).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(s.SmtpUsername))
         {
-            client.Credentials = new NetworkCredential(s.SmtpUsername, s.SmtpPassword ?? string.Empty);
+            await client.AuthenticateAsync(s.SmtpUsername.Trim(), s.SmtpPassword ?? string.Empty, ct).ConfigureAwait(false);
         }
 
-        var posterHtml = string.IsNullOrWhiteSpace(posterUrl)
-            ? string.Empty
-            : $"<div style='margin-bottom:16px;text-align:center;'><img src='{WebUtility.HtmlEncode(posterUrl)}' alt='' style='max-width:160px;border-radius:10px;'/></div>";
+        await client.SendAsync(message, ct).ConfigureAwait(false);
+        await client.DisconnectAsync(true, ct).ConfigureAwait(false);
 
-        var html = $@"
-<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#0b1b36;color:#f3f6fb;padding:28px;border-radius:14px;max-width:520px;margin:0 auto;'>
-  <div style='font-size:20px;font-weight:800;color:#ff9b26;margin-bottom:12px;'>NitroPlay</div>
-  {posterHtml}
-  <h2 style='margin:0 0 10px 0;font-size:18px;color:#ffffff;'>{WebUtility.HtmlEncode(title)}</h2>
-  <p style='margin:0 0 20px 0;line-height:1.5;color:#d6e2f5;'>{WebUtility.HtmlEncode(body)}</p>
-  <a href='{WebUtility.HtmlEncode(actionUrl)}' style='display:inline-block;background:#ff9b26;color:#0b1b36;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;'>Abrir no NitroPlay</a>
-</div>";
+        _logger.LogInformation(
+            "NitroPlay SMTP email sent to {Recipient} via {Host}:{Port} ({Security}) [type={Type}]",
+            toEmail,
+            s.SmtpHost,
+            s.SmtpPort,
+            secureOption,
+            type);
+    }
 
-        using var msg = new MailMessage
+    private static SecureSocketOptions ResolveSecureSocketOptions(int port, bool useSsl)
+    {
+        if (!useSsl)
         {
-            From = new MailAddress(s.SmtpFromEmail, s.SmtpFromName ?? "NitroPlay"),
-            Subject = title,
-            Body = html,
-            IsBodyHtml = true,
-        };
-        msg.To.Add(toEmail);
+            return SecureSocketOptions.None;
+        }
 
-        await client.SendMailAsync(msg).ConfigureAwait(false);
+        return port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
+    }
+
+    private static string ResolvePublicUrl(string publicBase, string? actionPath)
+    {
+        if (string.IsNullOrWhiteSpace(actionPath))
+        {
+            return $"{publicBase}/web/#/nitroplay/discover";
+        }
+
+        if (actionPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || actionPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return actionPath;
+        }
+
+        var cleanPath = actionPath.StartsWith('/') ? actionPath : "/" + actionPath;
+        return publicBase + cleanPath;
+    }
+
+    private static string? ResolvePosterUrl(string publicBase, string? posterUrl)
+    {
+        if (string.IsNullOrWhiteSpace(posterUrl))
+        {
+            return null;
+        }
+
+        if (posterUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || posterUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return posterUrl;
+        }
+
+        var clean = posterUrl.StartsWith('/') ? posterUrl : "/" + posterUrl;
+        return publicBase + clean;
+    }
+
+    private static string ExtractDomain(string email)
+    {
+        var atIdx = email.IndexOf('@', StringComparison.Ordinal);
+        if (atIdx >= 0 && atIdx < email.Length - 1)
+        {
+            return email[(atIdx + 1)..].Trim();
+        }
+
+        return "nitroplay.c-lot.co";
+    }
+
+    private static string ExtractHostLabel(string publicBase)
+    {
+        return Uri.TryCreate(publicBase, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host)
+            ? uri.Host
+            : publicBase;
+    }
+
+    private static (string BadgeText, string BadgeColor, string CtaLabel) GetEmailPresentation(string type)
+    {
+        return type switch
+        {
+            "tagged_watch" => ("ASSISTIRAM JUNTOS", "#00a4dc", "Avaliar agora na NitroPlay"),
+            "request_new" => ("NOVO PEDIDO", "#f2b01e", "Ver pedidos na NitroPlay"),
+            "request_available" => ("JÁ DISPONÍVEL", "#4caf50", "Assistir na NitroPlay"),
+            "request_update" => ("PEDIDO ATUALIZADO", "#00a4dc", "Ver pedidos na NitroPlay"),
+            "rating" => ("NOVA AVALIAÇÃO", "#f2b01e", "Ver avaliação na NitroPlay"),
+            "reaction" or "comment" => ("ATIVIDADE SOCIAL", "#00a4dc", "Abrir feed na NitroPlay"),
+            "test" => ("TESTE DE CONEXÃO", "#4caf50", "Abrir a NitroPlay"),
+            _ => ("NITROPLAY", "#00a4dc", "Abrir na NitroPlay"),
+        };
+    }
+
+    private static string BuildPlainTextEmail(string title, string body, string actionUrl, string settingsUrl)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("NitroPlay");
+        sb.AppendLine(new string('-', 32));
+        sb.AppendLine();
+        sb.AppendLine(title);
+        sb.AppendLine();
+        sb.AppendLine(body);
+        sb.AppendLine();
+        sb.AppendLine($"Abrir na NitroPlay: {actionUrl}");
+        sb.AppendLine();
+        sb.AppendLine("---");
+        sb.AppendLine($"Gerenciar notificações: {settingsUrl}");
+        return sb.ToString();
+    }
+
+    private static string BuildNitroPlayHtmlEmail(
+        string badgeText,
+        string badgeColor,
+        string title,
+        string body,
+        string ctaLabel,
+        string actionUrl,
+        string? posterUrl,
+        string logoUrl,
+        string settingsUrl,
+        string hostLabel)
+    {
+        var encBadge = WebUtility.HtmlEncode(badgeText);
+        var encTitle = WebUtility.HtmlEncode(title);
+        var encBody = WebUtility.HtmlEncode(body);
+        var encCta = WebUtility.HtmlEncode(ctaLabel);
+        var encAction = WebUtility.HtmlEncode(actionUrl);
+        var encLogo = WebUtility.HtmlEncode(logoUrl);
+        var encSettings = WebUtility.HtmlEncode(settingsUrl);
+        var encHost = WebUtility.HtmlEncode(hostLabel);
+
+        var posterCell = string.IsNullOrWhiteSpace(posterUrl)
+            ? string.Empty
+            : $@"
+                <td width=""126"" valign=""top"" style=""padding:0 20px 0 0;"">
+                  <a href=""{encAction}"" style=""text-decoration:none;"">
+                    <img src=""{WebUtility.HtmlEncode(posterUrl)}"" alt=""{encTitle}"" width=""112"" style=""display:block;width:112px;height:auto;border-radius:8px;border:1px solid #2e2e2e;background-color:#262626;"" />
+                  </a>
+                </td>";
+
+        return $@"<!DOCTYPE html>
+<html lang=""pt-BR"">
+<head>
+  <meta charset=""utf-8"" />
+  <meta name=""viewport"" content=""width=device-width,initial-scale=1.0"" />
+  <meta name=""color-scheme"" content=""dark"" />
+  <title>{encTitle}</title>
+</head>
+<body style=""margin:0;padding:0;background-color:#101010;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',Helvetica,Arial,sans-serif;color:#f3f4f6;"">
+  <div style=""display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;"">{encBody}</div>
+  <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""background-color:#101010;padding:28px 14px;"">
+    <tr>
+      <td align=""center"">
+        <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""max-width:560px;background-color:#1c1c1c;border:1px solid #2c2c2c;border-radius:12px;overflow:hidden;"">
+          <tr>
+            <td style=""height:4px;background-color:#00a4dc;background-image:linear-gradient(90deg,#00a4dc 0%,#38bdf8 100%);font-size:0;line-height:0;"">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style=""padding:22px 26px 18px 26px;border-bottom:1px solid #2a2a2a;"">
+              <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
+                <tr>
+                  <td align=""left"" valign=""middle"">
+                    <a href=""{encAction}"" style=""text-decoration:none;color:#ffffff;"">
+                      <img src=""{encLogo}"" alt=""NitroPlay"" height=""32"" style=""display:block;height:32px;width:auto;border:0;"" />
+                    </a>
+                  </td>
+                  <td align=""right"" valign=""middle"">
+                    <span style=""display:inline-block;padding:4px 10px;border-radius:999px;background-color:#262626;border:1px solid {badgeColor};color:{badgeColor};font-size:11px;font-weight:700;letter-spacing:0.6px;line-height:1.2;"">{encBadge}</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style=""padding:26px;"">
+              <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
+                <tr>
+                  {posterCell}
+                  <td valign=""top"">
+                    <h1 style=""margin:0 0 12px 0;font-size:20px;line-height:1.3;font-weight:700;color:#ffffff;"">{encTitle}</h1>
+                    <p style=""margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#d1d5db;"">{encBody}</p>
+                    <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" border=""0"">
+                      <tr>
+                        <td align=""center"" bgcolor=""#00a4dc"" style=""border-radius:8px;"">
+                          <a href=""{encAction}"" target=""_blank"" style=""display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;background-color:#00a4dc;"">{encCta}</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style=""padding:16px 26px 20px 26px;background-color:#151515;border-top:1px solid #262626;"">
+              <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"">
+                <tr>
+                  <td style=""font-size:12px;line-height:1.5;color:#8b949e;"">
+                    Enviado pela sua instância <strong style=""color:#c9d1d9;"">NitroPlay</strong> ({encHost}).<br />
+                    <a href=""{encSettings}"" style=""color:#00a4dc;text-decoration:none;"">Gerenciar preferências de notificação</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>";
     }
 
     private async Task SendTelegramAsync(string botToken, string chatId, string title, string body, string actionUrl)
     {
         var client = _httpClientFactory.CreateClient("NitroPlayNotifications");
-        var text = $"🎬 *{title}*\n{body}\n\n🔗 {actionUrl}";
+        var text = $"*{title}*\n{body}\n\n{actionUrl}";
         var payload = JsonSerializer.Serialize(new
         {
             chat_id = chatId,
@@ -280,7 +533,7 @@ public sealed class NotificationDispatcher
         var client = _httpClientFactory.CreateClient("NitroPlayNotifications");
         var baseUrl = s.EvolutionApiUrl.TrimEnd('/');
         var url = $"{baseUrl}/message/sendText/{Uri.EscapeDataString(s.EvolutionInstanceName)}";
-        var text = $"🎬 *{title}*\n\n{body}\n\n{actionUrl}";
+        var text = $"*{title}*\n\n{body}\n\n{actionUrl}";
         var payload = JsonSerializer.Serialize(new
         {
             number = phone,
